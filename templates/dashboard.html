@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Antivirus Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 24px;
+            background: #08111f;
+            color: #d9f2ff;
+            font-family: Consolas, monospace;
+        }
+
+        h1 {
+            margin-bottom: 20px;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .card {
+            background: #10233d;
+            border: 1px solid #1f3d64;
+            border-radius: 10px;
+            padding: 16px;
+            opacity: 0;
+            transform: translateY(8px);
+            animation: cardIn 0.45s ease forwards;
+            transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+            border-color: #2b6aa9;
+        }
+        .card.live {
+            box-shadow: 0 0 0 1px rgba(86, 214, 255, 0.25), 0 0 16px rgba(86, 214, 255, 0.15);
+        }
+        .card.threat-active {
+            border-color: #9e2f2f;
+            box-shadow: 0 0 0 1px rgba(255, 96, 96, 0.3), 0 0 18px rgba(255, 96, 96, 0.2);
+            animation: dangerPulse 1.2s ease-in-out infinite;
+        }
+        .card h4 {
+            margin: 0 0 8px 0;
+            color: #9fd3ff;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .card p {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 700;
+        }
+        .list-box {
+            margin-top: 18px;
+            background: #10233d;
+            border: 1px solid #1f3d64;
+            border-radius: 10px;
+            padding: 14px 16px;
+        }
+        .list-box h3 {
+            margin: 0 0 10px 0;
+            font-size: 16px;
+            color: #9fd3ff;
+        }
+        .list-box ul {
+            margin: 0;
+            padding-left: 18px;
+        }
+        .list-box li {
+            margin-bottom: 6px;
+        }
+        .meta {
+            margin: 0 0 14px 0;
+            color: #9fd3ff;
+            font-size: 13px;
+        }
+        .meter-wrap {
+            margin-top: 16px;
+            background: #10233d;
+            border: 1px solid #1f3d64;
+            border-radius: 10px;
+            padding: 14px 16px;
+        }
+        .meter-title {
+            margin: 0 0 10px 0;
+            font-size: 14px;
+            color: #9fd3ff;
+        }
+        .meter-track {
+            width: 100%;
+            height: 10px;
+            border-radius: 999px;
+            background: #0b1a2e;
+            border: 1px solid #1f3d64;
+            overflow: hidden;
+        }
+        .meter-fill {
+            height: 100%;
+            width: 0%;
+            border-radius: 999px;
+            transition: width 0.45s ease;
+        }
+        .meter-fill.download {
+            background: linear-gradient(90deg, #1fa2ff, #6ae4ff);
+        }
+        .meter-fill.upload {
+            background: linear-gradient(90deg, #19cc8b, #67f8b8);
+        }
+        .meter-fill.threat {
+            background: linear-gradient(90deg, #f59e0b, #ef4444);
+        }
+        .meter-label {
+            margin-top: 8px;
+            font-size: 12px;
+            color: #9fd3ff;
+        }
+
+        canvas {
+            background: #10233d;
+            border: 1px solid #1f3d64;
+            border-radius: 10px;
+            margin-bottom: 24px;
+            padding: 12px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: #10233d;
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        th,
+        td {
+            padding: 12px;
+            border-bottom: 1px solid #1f3d64;
+            text-align: left;
+        }
+
+        th {
+            background: #153154;
+        }
+
+        .high {
+            color: #ff6b6b;
+        }
+
+        .medium {
+            color: #ffd166;
+        }
+
+        .low {
+            color: #7ae582;
+        }
+        @keyframes cardIn {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+        @keyframes dangerPulse {
+            0% {
+                filter: brightness(1);
+            }
+            50% {
+                filter: brightness(1.12);
+            }
+            100% {
+                filter: brightness(1);
+            }
+        }
+    </style>
+</head>
+<body>
+    <h1>Smart Antivirus Dashboard</h1>
+    <p class="meta">Last updated: <span id="lastUpdated">Loading...</span></p>
+
+    <div class="stats">
+        <div class="card"><h4>CPU Usage</h4><p id="cpuUsage">{{ stats.cpu_percent }}%</p></div>
+        <div class="card"><h4>CPU Frequency</h4><p id="cpuFrequency">{{ stats.cpu_frequency_ghz }} GHz</p></div>
+        <div class="card"><h4>CPU Cores</h4><p id="cpuCores">{{ stats.cpu_cores_physical }} Physical / {{ stats.cpu_cores_logical }} Logical</p></div>
+        <div class="card"><h4>RAM</h4><p id="ramUsage">{{ stats.memory_used_gb }} / {{ stats.memory_total_gb }} GB ({{ stats.memory_percent }}%)</p></div>
+        <div class="card"><h4>Disk</h4><p id="diskUsage">{{ stats.disk_used_gb }} / {{ stats.disk_total_gb }} GB ({{ stats.disk_percent }}%)</p></div>
+        <div class="card"><h4>Processes</h4><p id="processCount">{{ stats.processes }}</p></div>
+        <div class="card"><h4>Background Programs</h4><p id="backgroundProgramsCount">{{ stats.background_programs_count }}</p></div>
+        <div class="card" id="threatCard"><h4>Threats</h4><p id="threatCount">{{ stats.threat_count }}</p></div>
+        <div class="card"><h4>Internet Download</h4><p id="wifiDownload">{{ stats.wifi_download_mbps }} Mbps</p></div>
+        <div class="card"><h4>Internet Upload</h4><p id="wifiUpload">{{ stats.wifi_upload_mbps }} Mbps</p></div>
+        <div class="card" id="internetTotalCard"><h4>Internet Total</h4><p id="internetTotal">{{ stats.internet_total_mbps }} Mbps</p></div>
+        <div class="card"><h4>WiFi Interface</h4><p id="wifiInterface">{{ stats.wifi_interface }}</p></div>
+        <div class="card"><h4>Uptime</h4><p id="uptime">{{ stats.uptime_hours }} hours ({{ stats.uptime_minutes }} min)</p></div>
+        <div class="card"><h4>Application Status</h4><p id="appStatus">{{ stats.app_status }}</p></div>
+    </div>
+
+    <div class="meter-wrap">
+        <h3 class="meter-title">Live Internet Speed</h3>
+        <div class="meter-track"><div class="meter-fill download" id="downloadMeter"></div></div>
+        <p class="meter-label" id="downloadLabel">Download: {{ stats.wifi_download_mbps }} Mbps</p>
+        <div class="meter-track"><div class="meter-fill upload" id="uploadMeter"></div></div>
+        <p class="meter-label" id="uploadLabel">Upload: {{ stats.wifi_upload_mbps }} Mbps</p>
+    </div>
+
+    <div class="meter-wrap">
+        <h3 class="meter-title">Threat Level</h3>
+        <div class="meter-track"><div class="meter-fill threat" id="threatMeter"></div></div>
+        <p class="meter-label" id="threatLevelLabel">Threat level: {{ stats.threat_level_percent }}%</p>
+    </div>
+
+    <div class="list-box">
+        <h3>Background Programs</h3>
+        <ul id="backgroundProgramsList">
+        {% for prog in stats.background_programs %}
+            <li>{{ prog }}</li>
+        {% endfor %}
+        </ul>
+    </div>
+
+    <div class="list-box">
+        <h3>Threats</h3>
+        <ul id="threatsList">
+        {% for t in stats.threats %}
+            <li>{{ t }}</li>
+        {% else %}
+            <li>No threats detected</li>
+        {% endfor %}
+        </ul>
+    </div>
+
+    <canvas id="chart" height="100"></canvas>
+    <table border="1">
+        <tr>
+            <th>PID</th>
+            <th>Name</th>
+            <th>CPU</th>
+            <th>Memory (MB)</th>
+            <th>Memory (%)</th>
+            <th>Status</th>
+            <th>Risk</th>
+        </tr>
+        <tbody id="processTableBody">
+        {% for p in processes %}
+        <tr>
+            <td>{{ p.pid }}</td>
+            <td>{{ p.name }}</td>
+            <td>{{ p.cpu }}%</td>
+            <td>{{ p.memory_mb }}</td>
+            <td>{{ p.memory_percent }}%</td>
+            <td>{{ p.status }}</td>
+            <td>{{ p.risk }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+
+    <script>
+        document.querySelectorAll('.card').forEach((card, index) => {
+            card.style.animationDelay = `${index * 0.04}s`;
+        });
+
+        const ctx = document.getElementById('chart').getContext('2d');
+
+        const chart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [],
+                datasets: [{
+                    label: 'CPU',
+                    data: [],
+                    borderColor: '#4cc9f0',
+                    backgroundColor: 'rgba(76, 201, 240, 0.2)',
+                    borderWidth: 2,
+                    fill: true,
+                    tension: 0.3
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {y: {min: 0, max: 100}}
+            }
+        });
+
+        async function loadCPU() {
+            let res = await fetch('/cpu', {cache: 'no-store'});
+            let data = await res.json();
+
+            if (!Array.isArray(data) || data.length === 0) {
+                return;
+            }
+
+            chart.data.labels = data.map((_, i) => i);
+            chart.data.datasets[0].data = data;
+            chart.update();
+        }
+
+        async function loadStats() {
+            const res = await fetch('/stats', {cache: 'no-store'});
+            const stats = await res.json();
+            document.getElementById('cpuUsage').textContent = `${stats.cpu_percent}%`;
+            document.getElementById('cpuFrequency').textContent = `${stats.cpu_frequency_ghz} GHz`;
+            document.getElementById('cpuCores').textContent = `${stats.cpu_cores_physical} Physical / ${stats.cpu_cores_logical} Logical`;
+            document.getElementById('ramUsage').textContent = `${stats.memory_used_gb} / ${stats.memory_total_gb} GB (${stats.memory_percent}%)`;
+            document.getElementById('diskUsage').textContent = `${stats.disk_used_gb} / ${stats.disk_total_gb} GB (${stats.disk_percent}%)`;
+            document.getElementById('processCount').textContent = stats.processes;
+            document.getElementById('backgroundProgramsCount').textContent = stats.background_programs_count;
+            document.getElementById('threatCount').textContent = stats.threat_count;
+            document.getElementById('wifiDownload').textContent = `${stats.wifi_download_mbps} Mbps`;
+            document.getElementById('wifiUpload').textContent = `${stats.wifi_upload_mbps} Mbps`;
+            document.getElementById('internetTotal').textContent = `${stats.internet_total_mbps} Mbps`;
+            document.getElementById('wifiInterface').textContent = stats.wifi_interface;
+            document.getElementById('uptime').textContent = `${stats.uptime_hours} hours (${stats.uptime_minutes} min)`;
+            document.getElementById('appStatus').textContent = stats.app_status;
+            document.getElementById('lastUpdated').textContent = new Date().toLocaleTimeString();
+
+            const threatCard = document.getElementById('threatCard');
+            const internetTotalCard = document.getElementById('internetTotalCard');
+            threatCard.classList.toggle('threat-active', Number(stats.threat_count) > 0);
+            internetTotalCard.classList.toggle('live', Number(stats.internet_total_mbps) > 0);
+
+            const meterCapMbps = 100;
+            const downPercent = Math.min((Number(stats.wifi_download_mbps || 0) / meterCapMbps) * 100, 100);
+            const upPercent = Math.min((Number(stats.wifi_upload_mbps || 0) / meterCapMbps) * 100, 100);
+            document.getElementById('downloadMeter').style.width = `${downPercent}%`;
+            document.getElementById('uploadMeter').style.width = `${upPercent}%`;
+            document.getElementById('downloadLabel').textContent = `Download: ${stats.wifi_download_mbps} Mbps`;
+            document.getElementById('uploadLabel').textContent = `Upload: ${stats.wifi_upload_mbps} Mbps`;
+
+            const threatPercent = Math.max(0, Math.min(Number(stats.threat_level_percent || 0), 100));
+            document.getElementById('threatMeter').style.width = `${threatPercent}%`;
+            document.getElementById('threatLevelLabel').textContent = `Threat level: ${threatPercent}%`;
+
+            const bgList = document.getElementById('backgroundProgramsList');
+            bgList.innerHTML = (stats.background_programs || [])
+                .map(prog => `<li>${prog}</li>`)
+                .join('');
+
+            const threatsList = document.getElementById('threatsList');
+            if (stats.threats && stats.threats.length > 0) {
+                threatsList.innerHTML = stats.threats.map(t => `<li>${t}</li>`).join('');
+            } else {
+                threatsList.innerHTML = '<li>No threats detected</li>';
+            }
+        }
+
+        async function loadProcesses() {
+            const res = await fetch('/processes', {cache: 'no-store'});
+            const processes = await res.json();
+            const tbody = document.getElementById('processTableBody');
+            tbody.innerHTML = processes.map(p => `
+                <tr>
+                    <td>${p.pid}</td>
+                    <td>${p.name}</td>
+                    <td>${p.cpu}%</td>
+                    <td>${p.memory_mb}</td>
+                    <td>${p.memory_percent}%</td>
+                    <td>${p.status}</td>
+                    <td class="${p.risk.toLowerCase()}">${p.risk}</td>
+                </tr>
+            `).join('');
+        }
+
+        async function refreshDashboard() {
+            await Promise.all([loadCPU(), loadStats(), loadProcesses()]);
+        }
+
+        setInterval(refreshDashboard, 2000);
+        loadCPU();
+        loadStats();
+        loadProcesses();
+    </script>
+</body>
+</html>
